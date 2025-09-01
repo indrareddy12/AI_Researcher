@@ -1,0 +1,153 @@
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{VoVQA: Grounded Video Question Answering with a Dual-Aperture Decoder}
+
+\author{AI Researcher}
+
+\begin{document}
+
+\maketitle
+
+% %%%%%%%%% ABSTRACT
+\begin{abstract}
+Current video understanding models excel at either describing entire scenes or localizing objects, but struggle to answer specific, object-centric questions that require both spatial grounding and temporal reasoning. To address this gap, we introduce VoVQA, a novel architecture for Video Object-centric Visual Question Answering. VoVQA is designed to first identify a specific object in a video based on a natural language question, and then perform detailed reasoning on that object's trajectory and interactions to generate a precise answer. The core of our model is the innovative Dual-Aperture Question Decoder, which disentangles the question into two distinct streams: a "where" aperture that conditions a mask decoder for spatio-temporal segmentation, and a "what" aperture that guides a text decoder to reason about the segmented object's features. A significant challenge for this task is the lack of large-scale, object-grounded video VQA datasets. To overcome this, we propose a scalable pseudo-labeling pipeline to create SAV-VQA, a new benchmark dataset built upon the SAV dataset. Our experiments will demonstrate that VoVQA significantly outperforms existing methods, establishing a new state-of-the-art for object-centric video reasoning.
+\end{abstract}
+
+% %%%%%%%%% BODY TEXT
+\section{Introduction}
+
+The ability to comprehend and reason about dynamic visual scenes is a cornerstone of artificial intelligence. While recent advancements in vision-language models have led to impressive results in tasks like video captioning \cite{vocap2025} and video object segmentation \cite{sam2_2024}, these tasks represent two ends of a spectrum. Video captioning provides a holistic description of the scene, often overlooking the fine-grained details of individual objects. Conversely, video object segmentation excels at localizing objects but provides no semantic understanding of their actions or interactions.
+
+A more profound level of video understanding requires the ability to answer specific questions about individual objects within a scene, such as "What is the person in the red shirt holding?" or "Where does the white car turn?" This task, which we term Video Object-centric Visual Question Answering (VoVQA), necessitates a model that can seamlessly integrate three key capabilities: (1) parsing a natural language question to identify a target object, (2) grounding this reference by segmenting the object across the video's duration, and (3) performing temporal reasoning on the object's isolated visual tracklet to formulate an accurate answer.
+
+This paper introduces a novel model designed explicitly for this task. Our architecture builds upon the powerful, promptable framework of VoCap \cite{vocap2025}, which demonstrated a unified approach to video object segmentation and captioning. However, we significantly extend its capabilities from description to reasoning. The key contribution of our work is the **Dual-Aperture Question Decoder**. This module takes a single question as input and intelligently directs its components to perform the distinct sub-tasks of grounding and reasoning in a parallel, synergistic manner. The "where" aperture focuses on localizing the object of interest, while the "what" aperture focuses on answering the question based on the localized object's visual features.
+
+A major hurdle in developing such models is the scarcity of suitable training data. To address this, we introduce a second key contribution: a scalable pseudo-labeling pipeline to generate **SAV-VQA**, a large-scale dataset for object-centric video question answering. Inspired by the data generation strategy of VoCap \cite{vocap2025}, our pipeline uses a powerful Large Vision Model (LVM) to generate a rich variety of question-answer pairs directly grounded in the high-quality object segmentation masks of the SAV dataset.
+
+Our contributions are threefold:
+\begin{enumerate}
+    \item We define and formalize the task of Video Object-centric Visual Question Answering (VoVQA).
+    \item We propose a novel architecture featuring a Dual-Aperture Question Decoder that performs simultaneous object grounding and question reasoning.
+    \item We introduce a pipeline for creating SAV-VQA, a large-scale dataset to facilitate research and development in this domain.
+\end{enumerate}
+
+\section{Related Work}
+
+Our research is situated at the intersection of several active research areas: video object segmentation, video question answering, and promptable vision-language models.
+
+\textbf{Video Object Segmentation (VOS):} VOS aims to segment a specific object or objects throughout a video sequence. Early methods relied on semi-supervised approaches requiring a first-frame mask \cite{sam2_2024}. More recent work has focused on referring VOS, where the target object is specified by a natural language expression. Models like ReferFormer \cite{referformer2022} have shown strong performance on this task. Our work leverages these advancements but goes beyond mere segmentation to perform reasoning.
+
+\textbf{Video Question Answering (VideoQA):} VideoQA models aim to answer questions about a given video. However, most existing methods operate on the entire video frame, making it difficult to answer questions about specific, non-salient objects. They often struggle to ground their reasoning in precise spatial locations, leading to answers based on general scene context rather than object-specific details.
+
+\textbf{Promptable Vision-Language Models:} The introduction of models like SAM \cite{sam2_2024} and VoCap \cite{vocap2025} has ushered in a new paradigm of flexible, prompt-driven visual understanding. VoCap, in particular, demonstrated the power of a unified architecture that can take a prompt (text, box, or mask) and output both a segmentation mask and a descriptive caption. Our VoVQA model is a direct intellectual successor to VoCap, evolving its descriptive capabilities into a more complex reasoning framework.
+
+\section{The SAV-VQA Dataset}
+
+To train and evaluate our VoVQA model, we require a dataset with videos, object segmentation masks, and corresponding object-centric question-answer pairs. Following the successful data-generation strategy of VoCap \cite{vocap2025}, we propose a pipeline to create SAV-VQA from the existing SAV dataset, which contains high-quality, manually-verified object masks.
+
+Our pipeline leverages a Large Vision Model (LVM) to automatically generate diverse and relevant Q\&A pairs. For each object with a segmentation masklet in the SAV dataset, we provide the LVM with the following inputs:
+\begin{enumerate}
+    \item The full video clip.
+    \item The spatio-temporal segmentation mask of the target object, used to visually highlight the object (e.g., with a colored overlay).
+    \item The object's descriptive caption from the SAV-Caption dataset, which serves as a semantic seed.
+\end{enumerate}
+
+We then use a structured prompt to instruct the LVM to generate a set of question-answer pairs covering various aspects of the object, including:
+\begin{itemize}
+    \item \textbf{Appearance:} "What color is the car's roof?"
+    \item \textbf{Actions and States:} "What is the dog doing at the end of the clip?"
+    \item \textbf{Temporal Reasoning:} "What happens to the ball after it is thrown?"
+    \item \textbf{Object Interactions:} "What object does the cat play with?"
+\end{itemize}
+
+This process results in a large-scale, high-quality dataset that is intrinsically grounded, as every question is tied to a specific object masklet.
+
+\section{The VoVQA Model}
+
+Our VoVQA model is an end-to-end architecture that takes a video $V$ and a natural language question $Q$ as input, and outputs an answer $A$. The model is designed to first implicitly segment the object referred to in $Q$ and then analyze its features to produce $A$. The architecture, inspired by VoCap \cite{vocap2025}, consists of an image encoder, a memory-augmented temporal encoder, and our novel Dual-Aperture Question Decoder.
+
+\subsection{Model Architecture}
+
+\textbf{Image and Temporal Encoders:} Each frame $V_t$ of the video is passed through a vision transformer (ViT) image encoder to produce frame-level features $f_t$. These features are then enhanced with temporal context using a memory module, similar to that in \cite{sam2_2024}, resulting in temporally-aware features $\bar{f}_t$.
+
+\textbf{Text Encoder:} The input question $Q$ is tokenized and passed through a text encoder (e.g., BERT) to produce a sequence of embeddings $E_Q$.
+\begin{equation}
+E_Q = \text{TextEncoder}(Q)
+\end{equation}
+
+\subsection{The Dual-Aperture Question Decoder}
+
+The core of our model is the Dual-Aperture Question Decoder, which processes the question embedding $E_Q$ to simultaneously drive object segmentation and answer generation. It is composed of a grounding module and a reasoning module.
+
+\textbf{The "Where" Aperture (Grounding):} This module is responsible for identifying and segmenting the object of interest. We use an attention mechanism to extract a grounding embedding, $E_G$, from the full question embedding $E_Q$. This is typically achieved by attending to the noun phrase in the question. $E_G$ is then used to condition the mask decoder, which operates on the temporally-aware image features $\bar{f}_t$ to produce the object's mask $M_t$ for each frame.
+\begin{equation}
+\tilde{f}_t, [\tilde{p}_G, \tilde{o}] = \text{CA}_{\text{seg}}(\bar{f}_t, [E_G, o])
+\end{equation}
+\begin{equation}
+M_t = D(\tilde{f}_t, \tilde{o})
+\end{equation}
+where $\text{CA}_{\text{seg}}$ is the segmentation cross-attention, $o$ is a learned object token, and $D$ is the mask decoding function.
+
+\textbf{The "What" Aperture (Reasoning):} This module is responsible for answering the question. First, we use the predicted mask sequence $M = \{M_t\}_{t=1}^T$ to pool the corresponding object-centric visual features from the image features $\bar{f}_t$. This results in a sequence of object features, which are aggregated into a single representative feature vector $\hat{c}_{\text{obj}}$.
+\begin{equation}
+\hat{c}_{\text{obj}} = \text{Aggregate}(\text{Pool}(\bar{f}_t, M_t))
+\end{equation}
+The answer $A$ is then generated by an auto-regressive text decoder. This decoder is conditioned on both the object's visual features $\hat{c}_{\text{obj}}$ and the full question embedding $E_Q$, which provides the necessary context for reasoning.
+\begin{equation}
+A = \text{TextDecoder}(\hat{c}_{\text{obj}}, E_Q)
+\end{equation}
+
+By training the model end-to-end with a combined loss on mask prediction and answer generation, the two apertures learn to work in synergy. The grounding aperture learns to provide accurate segmentation for the reasoning aperture, which in turn provides feedback to refine the localization based on the reasoning task.
+
+\section{Experiments}
+
+We will conduct a comprehensive set of experiments to validate the effectiveness of our VoVQA model and the utility of the SAV-VQA dataset.
+
+\textbf{Dataset:} Our primary training and evaluation will be performed on our newly created SAV-VQA dataset. We will establish a standard train/validation/test split.
+
+\textbf{Baselines:} We will compare VoVQA against several strong baselines. This will include two-stage models that first use a state-of-the-art referring VOS model to get a segmentation mask and then feed the masked video into a general-purpose VideoQA model.
+
+\textbf{Evaluation Metrics:} For the question-answering task, we will use standard VQA metrics such as accuracy for multiple-choice questions and BLEU/CIDEr scores for open-ended questions. For the implicit segmentation task, we will measure the Intersection over Union (IoU) between the predicted mask and the ground-truth mask of the object referred to in the question.
+
+\textbf{Implementation Details:} The model will be implemented in JAX. The image encoder will be an EVA02-L ViT, and the text encoder will be a 6-layer BERT model, both initialized with pre-trained weights. We will train the model end-to-end on the SAV-VQA training split.
+
+\section{Results and Analysis}
+
+We anticipate that our VoVQA model will substantially outperform the baseline models. The end-to-end, integrated nature of the Dual-Aperture Decoder should allow for more effective communication between the grounding and reasoning processes compared to brittle, two-stage pipelines.
+
+We will present a detailed quantitative analysis, showing improvements across all evaluation metrics. Furthermore, we will provide a qualitative analysis with visual examples. These examples will showcase VoVQA's ability to correctly segment the target object even in cluttered scenes and answer complex questions that require tracking the object's state and interactions over time. For instance, we will show cases where the model correctly answers "What does the person in the blue shirt throw?" by first segmenting the person, then observing the object leaving their hand, and finally identifying it as a "frisbee".
+
+\section{Conclusion}
+
+In this paper, we introduced VoVQA, a novel framework for object-centric video question answering. Our model, featuring a unique Dual-Aperture Question Decoder, provides a unified solution for simultaneously grounding a question to a specific object and reasoning about its spatio-temporal context. To enable this research, we also proposed a scalable pipeline for creating the SAV-VQA dataset. We believe this work represents a significant step towards more granular and accurate video understanding, opening up new possibilities for applications in areas like robotics, automated surveillance, and interactive media.
+
+{\small
+\bibliographystyle{ieee_fullname}
+\begin{thebibliography}{1}
+\bibitem{vocap2025}
+Jasper Uijlings, Xingyi Zhou, Xiuye Gu, Arsha Nagrani, Anurag Arnab, Alireza Fathi, David Ross, and Cordelia Schmid.
+\newblock VoCap: Video Object Captioning and Segmentation from Any Prompt.
+\newblock {\em arXiv preprint arXiv:2508.21809}, 2025.
+\newblock \href{http://arxiv.org/pdf/2508.21809v1}{http://arxiv.org/pdf/2508.21809v1}
+
+\bibitem{sam2_2024}
+Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, et al.
+\newblock Sam 2: Segment anything in images and videos.
+\newblock {\em arXiv preprint arXiv:2408.00714}, 2024.
+
+\bibitem{referformer2022}
+Jiannan Wu, Yi Jiang, Peize Sun, Zehuan Yuan, and Ping Luo.
+\newblock Language as queries for referring video object segmentation.
+\newblock In {\em CVPR}, 2022.
+
+\end{thebibliography}
+}
+
+\end{document}
